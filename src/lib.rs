@@ -1,3 +1,5 @@
+pub mod containers;
+pub mod mmap_io;
 use std::fs;
 use std::path::{Path, PathBuf};
 
