@@ -8,3 +8,9 @@
   - **`ID3v2` (`inject_id3v2_txxx`):** Injects `TXXX:2ADIC` frames cleanly.
   - **Fail-Closed `FlacReadOnly` Guard:** Blocks in-place FLAC mutation to prevent `SEEKTABLE` offset drift and Golomb-Rice partition impurity; transcode FLAC to `.c2a` via `covert-audio` first.
 - **`src/main.rs` (`batch` & `dfir-verify`):** Runs `mmap` multi-container batch injection with `_rename_journal.json` rollback logging and exports `docs/dfir-reports/LATEST_RESULTS.md`.
+
+## Documentation Table of Contents (`docs/`)
+- [docs/README.md](docs/README.md) — Central Documentation Index
+- [docs/DFIR_VERIFICATION_AND_ARCHITECTURE.md](docs/DFIR_VERIFICATION_AND_ARCHITECTURE.md) — POSIX `mmap`, Multi-Container Injection & Fail-Closed `FlacReadOnly` Policy
+- [docs/architecture/README.md](docs/architecture/README.md) — C4 / Structurizr Model ([workspace.dsl](docs/architecture/workspace.dsl))
+- [docs/dfir-reports/README.md](docs/dfir-reports/README.md) — DFIR Audit Reports ([LATEST_RESULTS.md](docs/dfir-reports/LATEST_RESULTS.md))
