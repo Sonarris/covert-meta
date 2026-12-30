@@ -1,7 +1,31 @@
 use covert_meta::containers::{inject_multi_container, ContainerFormat};
 use covert_meta::mmap_io::MmapRegion;
 use covert_meta::{atomic_rename_c2a, decompose_key_octave};
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::{env, fs, path::Path};
+
+fn run_batch(dir: &Path, meta: &[u8], title: &str) -> String {
+    let mut journal = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if let Ok(f) = fs::File::open(&p) {
+                if let Ok(map) = MmapRegion::open(&f) {
+                    if let Ok((fmt, updated)) = inject_multi_container(map.as_slice(), meta) {
+                        drop(map); drop(f);
+                        let _ = fs::write(&p, updated);
+                        let dst = if fmt == ContainerFormat::C2a { atomic_rename_c2a(&p, title).unwrap_or(p.clone()) } else { p.clone() };
+                        journal.push(format!(r#"{{"from":"{}","to":"{}"}}"#, p.display(), dst.display()));
+                    }
+                }
+            }
+        }
+    }
+    let j = format!("[{}]", journal.join(","));
+    let _ = fs::write(dir.join("_rename_journal.json"), format!("{}\n", j));
+    format!(r#"{{"processed":{},"journal":{}}}"#, journal.len(), j)
+}
 
 fn run_dfir_audit(report_path: &Path) {
     let mut wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00".to_vec();
@@ -19,29 +43,22 @@ fn run_dfir_audit(report_path: &Path) {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.get(1).map(String::as_str) == Some("dfir-verify") {
-        run_dfir_audit(Path::new("docs/dfir-reports/LATEST_RESULTS.md"));
-        println!("exported docs/dfir-reports/LATEST_RESULTS.md");
+    if args.get(1).map(String::as_str) == Some("dfir-verify") { run_dfir_audit(Path::new("docs/dfir-reports/LATEST_RESULTS.md")); return; }
+    if args.get(1).map(String::as_str) == Some("--serve") {
+        let addr = args.get(2).map(String::as_str).unwrap_or("127.0.0.1:9093");
+        let listener = TcpListener::bind(addr).expect("bind 127.0.0.1:9093");
+        for mut stream in listener.incoming().flatten() {
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let body = if req.starts_with("GET /health") { r#"{"status":"ok","service":"covert-meta","version":"0.5.0"}"#.into() }
+                else if req.starts_with("GET /openapi") { r#"{"openapi":"3.1.0","info":{"title":"Covert Meta POSIX mmap API","version":"0.5.0"}}"#.into() }
+                else { run_batch(Path::new("/data"), b"IART=Sonarris;IXML=2ADIC", "Master") };
+            let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body);
+            let _ = stream.write_all(resp.as_bytes());
+        }
         return;
     }
-    if args.len() < 4 || args[1] != "batch" {
-        eprintln!("usage: covert-meta <batch <dir> <meta_kv> [title] | dfir-verify>");
-        std::process::exit(1);
-    }
-    let dir = Path::new(&args[2]);
-    let mut journal = Vec::new();
-    for entry in fs::read_dir(dir).expect("read_dir").flatten() {
-        let p = entry.path();
-        if let Ok(f) = fs::File::open(&p) {
-            if let Ok(map) = MmapRegion::open(&f) {
-                if let Ok((fmt, updated)) = inject_multi_container(map.as_slice(), args[3].as_bytes()) {
-                    drop(map); drop(f);
-                    fs::write(&p, updated).expect("write");
-                    let dst = if fmt == ContainerFormat::C2a { atomic_rename_c2a(&p, args.get(4).map(String::as_str).unwrap_or("Master")).unwrap_or(p.clone()) } else { p.clone() };
-                    journal.push(format!(r#"{{"from":"{}","to":"{}"}}"#, p.display(), dst.display()));
-                }
-            }
-        }
-    }
-    let _ = fs::write(dir.join("_rename_journal.json"), format!("[{}]\n", journal.join(",")));
+    if args.len() < 4 || args[1] != "batch" { std::process::exit(1); }
+    println!("{}", run_batch(Path::new(&args[2]), args[3].as_bytes(), args.get(4).map(String::as_str).unwrap_or("Master")));
 }
